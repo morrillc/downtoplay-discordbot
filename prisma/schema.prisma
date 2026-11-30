@@ -1,0 +1,42 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           String     @id
+  dmOnLogin    Boolean    @default(true)
+  lastNotified DateTime?
+  createdAt    DateTime   @default(now())
+  games        UserGame[]
+}
+
+model Game {
+  id        Int        @id @default(autoincrement())
+  title     String     @unique
+  coverUrl  String?
+  createdAt DateTime   @default(now())
+  users     UserGame[]
+}
+
+/// The relationship between a user and a game
+model UserGame {
+  userId       String
+  gameId       Int
+  owns         Boolean   @default(false)
+  wantsToPlay  Boolean   @default(false)
+  addedAt      DateTime  @default(now())
+  lastPlayedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+  game Game @relation(fields: [gameId], references: [id])
+
+  @@id([userId, gameId])
+  @@index([gameId, wantsToPlay])
+  @@index([userId, wantsToPlay])
+  @@index([userId, owns])
+}
