@@ -5,8 +5,9 @@ A Discord bot that helps friends track which games they **own** and which games 
 ## Features
 
 - **Own vs. Want Tracking**: Separate what's sitting in your library (`/dtp own`) from what you actually feel like playing (`/dtp want`).
+- **IGDB Game Lookup**: Prevents typos and duplicates by matching new games against [IGDB](https://www.igdb.com/) when they aren't in the database yet.
 - **Match Announcements**: Automatically notifies the channel when you add a game that friends in your server already own or want to play.
-- **Passive Library Detection**: Automatically records games as owned (with a `lastPlayedAt` timestamp) when Discord detects you playing them.
+- **Passive Library Detection**: Automatically records games as owned (with a `lastPlayedAt` timestamp) when Discord detects you playing them, keeping Discord Application IDs and IGDB IDs in sync.
 - **Login Match Alerts**: Sends a private DM when you come online (with a 6-hour cooldown) showing which online friends share games on your want-to-play list.
 - **Server Leaderboard**: See the most wanted games across your server (`/dtp top`).
 
@@ -35,6 +36,7 @@ A Discord bot that helps friends track which games they **own** and which games 
 - A Discord Bot Application from the [Discord Developer Portal](https://discord.com/developers/applications) with:
   - **Presence Intent** and **Server Members Intent** enabled under **Bot → Privileged Gateway Intents**
   - Invited to your server with `bot` and `applications.commands` scopes
+- A Twitch Developer Application from the [Twitch Developer Console](https://dev.twitch.tv/console/apps) (`Client ID` and `Client Secret`) for IGDB API access
 
 ### 2. Install & Configure
 
@@ -43,12 +45,14 @@ npm install
 cp .env.example .env
 ```
 
-Edit `.env` with your Discord credentials:
+Edit `.env` with your Discord and IGDB/Twitch credentials:
 
 ```env
 DISCORD_TOKEN=your-bot-token-here
 DISCORD_CLIENT_ID=your-application-client-id-here
 DISCORD_GUILD_ID=your-test-server-id-here
+TWITCH_CLIENT_ID=your-twitch-client-id-here
+TWITCH_CLIENT_SECRET=your-twitch-client-secret-here
 DATABASE_URL="file:./downtoplay.db"
 ```
 
