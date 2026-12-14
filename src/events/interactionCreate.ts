@@ -26,6 +26,11 @@ export function register(client: Client): void {
         }
         return;
       }
+
+      if (interaction.isStringSelectMenu()) {
+        await dtpCommand.handleIgdbSelectMenu(interaction);
+        return;
+      }
     } catch (error) {
       console.error("Error handling interaction:", error);
 

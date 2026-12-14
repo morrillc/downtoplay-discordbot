@@ -1,10 +1,17 @@
 import {
-  SlashCommandBuilder,
+  ActionRowBuilder,
+  AutocompleteInteraction,
   ChatInputCommandInteraction,
   EmbedBuilder,
-  AutocompleteInteraction,
+  SlashCommandBuilder,
+  StringSelectMenuBuilder,
+  StringSelectMenuInteraction,
 } from "discord.js";
 import prisma from "../lib/prisma";
+import { findGameByTitle, upsertGameFromIgdb } from "../lib/games";
+import { getIgdbGameById, IgdbGame, searchIgdbGames } from "../lib/igdb";
+
+type ListIntent = "OWN" | "WANT";
 
 // Command Definition
 
@@ -115,12 +122,95 @@ async function ensureUser(userId: string) {
   });
 }
 
-async function ensureGame(title: string) {
-  return prisma.game.upsert({
-    where: { title },
-    update: {},
-    create: { title },
+async function promptIgdbSelection(
+  interaction: ChatInputCommandInteraction,
+  gameTitle: string,
+  intent: ListIntent
+): Promise<void> {
+  await interaction.deferReply({ ephemeral: true });
+
+  let igdbMatches: IgdbGame[] = [];
+  try {
+    igdbMatches = await searchIgdbGames(gameTitle, 10);
+  } catch (err) {
+    console.error("IGDB search failed:", err);
+    await interaction.editReply({
+      content: "Failed to search IGDB right now. Please try again later.",
+    });
+    return;
+  }
+
+  if (igdbMatches.length === 0) {
+    await interaction.editReply({
+      content: `Could not find **${gameTitle}** on IGDB. Check the spelling and try again.`,
+    });
+    return;
+  }
+
+  const select = new StringSelectMenuBuilder()
+    .setCustomId(`dtp_igdb_pick:${intent}`)
+    .setPlaceholder("Select the matching game from IGDB...")
+    .addOptions(
+      igdbMatches.slice(0, 25).map((g) => ({
+        label: g.releaseYear
+          ? `${g.name} (${g.releaseYear})`.slice(0, 100)
+          : g.name.slice(0, 100),
+        value: String(g.id),
+        description: `IGDB #${g.id}`,
+      }))
+    );
+
+  await interaction.editReply({
+    content: `**${gameTitle}** isn't in the database yet. Pick the exact game from IGDB below:`,
+    components: [
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select),
+    ],
   });
+}
+
+export async function handleIgdbSelectMenu(
+  interaction: StringSelectMenuInteraction
+): Promise<boolean> {
+  if (!interaction.customId.startsWith("dtp_igdb_pick:")) return false;
+
+  const intent = interaction.customId.split(":")[1] as ListIntent;
+  const igdbId = Number(interaction.values[0]);
+
+  await interaction.deferUpdate();
+
+  const igdbGame = await getIgdbGameById(igdbId);
+  if (!igdbGame) {
+    await interaction.editReply({
+      content: "Could not fetch that game from IGDB. Please try again.",
+      components: [],
+    });
+    return true;
+  }
+
+  await ensureUser(interaction.user.id);
+  const game = await upsertGameFromIgdb(igdbGame);
+
+  if (intent === "OWN") {
+    const result = await applyOwn(interaction.user.id, game);
+    await interaction.editReply({
+      content: result.ephemeralMessage,
+      components: [],
+    });
+    if (result.publicEmbed) {
+      await interaction.followUp({ embeds: [result.publicEmbed] });
+    }
+  } else {
+    const result = await applyWant(interaction.user.id, game);
+    await interaction.editReply({
+      content: result.ephemeralMessage,
+      components: [],
+    });
+    if (result.publicEmbed) {
+      await interaction.followUp({ embeds: [result.publicEmbed] });
+    }
+  }
+
+  return true;
 }
 
 function getGuildMemberIds(
@@ -166,42 +256,29 @@ export async function autocomplete(
 
 // /dtp own
 
-async function handleOwn(
-  interaction: ChatInputCommandInteraction
-): Promise<void> {
-  const gameTitle = interaction.options.getString("game", true).trim();
-  if (!gameTitle) {
-    await interaction.reply({ content: "Please provide a game name.", ephemeral: true });
-    return;
-  }
-
-  await ensureUser(interaction.user.id);
-  const game = await ensureGame(gameTitle);
-
-  // Check current relation
+async function applyOwn(userId: string, game: { id: number; title: string }) {
   const existing = await prisma.userGame.findUnique({
-    where: { userId_gameId: { userId: interaction.user.id, gameId: game.id } },
+    where: { userId_gameId: { userId, gameId: game.id } },
   });
 
   if (existing?.owns) {
-    await interaction.reply({
-      content: `You already have **${game.title}** marked as owned!`,
-      ephemeral: true,
-    });
-    return;
+    return {
+      ephemeralMessage: `You already have **${game.title}** marked as owned!`,
+      publicEmbed: null,
+    };
   }
 
   await prisma.userGame.upsert({
-    where: { userId_gameId: { userId: interaction.user.id, gameId: game.id } },
+    where: { userId_gameId: { userId, gameId: game.id } },
     update: { owns: true },
-    create: { userId: interaction.user.id, gameId: game.id, owns: true },
+    create: { userId, gameId: game.id, owns: true },
   });
 
   const wanters = await prisma.userGame.findMany({
     where: {
       gameId: game.id,
       wantsToPlay: true,
-      userId: { not: interaction.user.id },
+      userId: { not: userId },
     },
   });
 
@@ -211,24 +288,25 @@ async function handleOwn(
       .setColor(0x57f287)
       .setTitle("You own a game people want to play!")
       .setDescription(
-        `<@${interaction.user.id}> just added **${game.title}** to their library!\n\n` +
+        `<@${userId}> just added **${game.title}** to their library!\n\n` +
           `Wants to play: ${mentions}`
       )
       .setFooter({ text: "DownToPlay" })
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed] });
-  } else {
-    await interaction.reply({
-      content: `Marked **${game.title}** as owned!`,
-      ephemeral: true,
-    });
+    return {
+      ephemeralMessage: `Marked **${game.title}** as owned!`,
+      publicEmbed: embed,
+    };
   }
+
+  return {
+    ephemeralMessage: `Marked **${game.title}** as owned!`,
+    publicEmbed: null,
+  };
 }
 
-// /dtp want
-
-async function handleWant(
+async function handleOwn(
   interaction: ChatInputCommandInteraction
 ): Promise<void> {
   const gameTitle = interaction.options.getString("game", true).trim();
@@ -237,32 +315,49 @@ async function handleWant(
     return;
   }
 
-  await ensureUser(interaction.user.id);
-  const game = await ensureGame(gameTitle);
-
-  // Check current relation
-  const existing = await prisma.userGame.findUnique({
-    where: { userId_gameId: { userId: interaction.user.id, gameId: game.id } },
-  });
-
-  if (existing?.wantsToPlay) {
-    await interaction.reply({
-      content: `**${game.title}** is already on your want-to-play list!`,
-      ephemeral: true,
-    });
+  const game = await findGameByTitle(gameTitle);
+  if (!game) {
+    await promptIgdbSelection(interaction, gameTitle, "OWN");
     return;
   }
 
+  await ensureUser(interaction.user.id);
+  const result = await applyOwn(interaction.user.id, game);
+
+  if (result.publicEmbed) {
+    await interaction.reply({ embeds: [result.publicEmbed] });
+  } else {
+    await interaction.reply({
+      content: result.ephemeralMessage,
+      ephemeral: true,
+    });
+  }
+}
+
+// /dtp want
+
+async function applyWant(userId: string, game: { id: number; title: string }) {
+  const existing = await prisma.userGame.findUnique({
+    where: { userId_gameId: { userId, gameId: game.id } },
+  });
+
+  if (existing?.wantsToPlay) {
+    return {
+      ephemeralMessage: `**${game.title}** is already on your want-to-play list!`,
+      publicEmbed: null,
+    };
+  }
+
   await prisma.userGame.upsert({
-    where: { userId_gameId: { userId: interaction.user.id, gameId: game.id } },
+    where: { userId_gameId: { userId, gameId: game.id } },
     update: { wantsToPlay: true },
-    create: { userId: interaction.user.id, gameId: game.id, wantsToPlay: true },
+    create: { userId, gameId: game.id, wantsToPlay: true },
   });
 
   const relevantUsers = await prisma.userGame.findMany({
     where: {
       gameId: game.id,
-      userId: { not: interaction.user.id },
+      userId: { not: userId },
       OR: [{ owns: true }, { wantsToPlay: true }],
     },
   });
@@ -286,16 +381,47 @@ async function handleWant(
       .setColor(0x57f287)
       .setTitle("Match Found!")
       .setDescription(
-        `<@${interaction.user.id}> wants to play **${game.title}**!\n\n` +
+        `<@${userId}> wants to play **${game.title}**!\n\n` +
           lines.join("\n")
       )
       .setFooter({ text: "DownToPlay" })
       .setTimestamp();
 
-    await interaction.reply({ embeds: [embed] });
+    return {
+      ephemeralMessage: `Added **${game.title}** to your want-to-play list!`,
+      publicEmbed: embed,
+    };
+  }
+
+  return {
+    ephemeralMessage: `Added **${game.title}** to your want-to-play list!`,
+    publicEmbed: null,
+  };
+}
+
+async function handleWant(
+  interaction: ChatInputCommandInteraction
+): Promise<void> {
+  const gameTitle = interaction.options.getString("game", true).trim();
+  if (!gameTitle) {
+    await interaction.reply({ content: "Please provide a game name.", ephemeral: true });
+    return;
+  }
+
+  const game = await findGameByTitle(gameTitle);
+  if (!game) {
+    await promptIgdbSelection(interaction, gameTitle, "WANT");
+    return;
+  }
+
+  await ensureUser(interaction.user.id);
+  const result = await applyWant(interaction.user.id, game);
+
+  if (result.publicEmbed) {
+    await interaction.reply({ embeds: [result.publicEmbed] });
   } else {
     await interaction.reply({
-      content: `Added **${game.title}** to your want-to-play list!`,
+      content: result.ephemeralMessage,
       ephemeral: true,
     });
   }

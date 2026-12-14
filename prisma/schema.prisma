@@ -16,11 +16,13 @@ model User {
 }
 
 model Game {
-  id        Int        @id @default(autoincrement())
-  title     String     @unique
-  coverUrl  String?
-  createdAt DateTime   @default(now())
-  users     UserGame[]
+  id           Int        @id @default(autoincrement())
+  title        String     @unique
+  igdbId       Int?       @unique
+  discordAppId String?    @unique
+  coverUrl     String?
+  createdAt    DateTime   @default(now())
+  users        UserGame[]
 }
 
 /// The relationship between a user and a game

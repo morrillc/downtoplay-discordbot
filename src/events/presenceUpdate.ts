@@ -6,6 +6,7 @@ import {
   ActivityType,
 } from "discord.js";
 import prisma from "../lib/prisma";
+import { resolveGameFromPresence } from "../lib/games";
 
 // Cooldown: don't DM a user more than once every 6 hours
 const COOLDOWN_MS = 6 * 60 * 60 * 1000;
@@ -40,11 +41,10 @@ export function register(client: Client): void {
               create: { id: userId },
             });
 
-            const game = await prisma.game.upsert({
-              where: { title: gameTitle },
-              update: {},
-              create: { title: gameTitle },
-            });
+            const game = await resolveGameFromPresence(
+              gameTitle,
+              activity.applicationId ?? null
+            );
 
             await prisma.userGame.upsert({
               where: { userId_gameId: { userId, gameId: game.id } },
