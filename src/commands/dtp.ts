@@ -370,17 +370,14 @@ async function handleList(
     return;
   }
 
-  const readyToPlay: string[] = [];
-  const wantsOnly: string[] = [];
-  const ownsOnly: string[] = [];
+  const wants: string[] = [];
+  const owns: string[] = [];
 
   for (const ug of userGames) {
-    if (ug.owns && ug.wantsToPlay) {
-      readyToPlay.push(ug.game.title);
-    } else if (ug.wantsToPlay) {
-      wantsOnly.push(ug.game.title);
+    if (ug.wantsToPlay) {
+      wants.push(`• ${ug.game.title} ${ug.owns ? " :video_game:" : ""}`);
     } else if (ug.owns) {
-      ownsOnly.push(ug.game.title);
+      owns.push(`• ${ug.game.title} :video_game:`);
     }
   }
 
@@ -390,24 +387,17 @@ async function handleList(
     .setThumbnail(targetUser.displayAvatarURL())
     .setTimestamp();
 
-  if (readyToPlay.length > 0) {
+  if (wants.length > 0) {
     embed.addFields({
-      name: `Ready to Play (${readyToPlay.length})`,
-      value: readyToPlay.map((t) => `• ${t}`).join("\n"),
+      name: `Wants to Play (${wants.length})`,
+      value: wants.join("\n"),
     });
   }
 
-  if (wantsOnly.length > 0) {
+  if (owns.length > 0) {
     embed.addFields({
-      name: `Wants to Play (${wantsOnly.length})`,
-      value: wantsOnly.map((t) => `• ${t}`).join("\n"),
-    });
-  }
-
-  if (ownsOnly.length > 0) {
-    embed.addFields({
-      name: `Owns (${ownsOnly.length})`,
-      value: ownsOnly.map((t) => `• ${t}`).join("\n"),
+      name: `Owns (${owns.length})`,
+      value: owns.join("\n"),
     });
   }
 
@@ -451,17 +441,16 @@ async function handleWho(
     return;
   }
 
-  const readyIds: string[] = [];
-  const wantsOnlyIds: string[] = [];
-  const ownsOnlyIds: string[] = [];
+  const wantsIds: string[] = [];
+  const ownsIds: string[] = [];
 
   for (const u of relevantUsers) {
     if (u.owns && u.wantsToPlay) {
-      readyIds.push(u.userId);
+      wantsIds.push(`<@${u.userId}> :video_game:`);
     } else if (u.wantsToPlay) {
-      wantsOnlyIds.push(u.userId);
+      wantsIds.push(`<@${u.userId}>`);
     } else if (u.owns) {
-      ownsOnlyIds.push(u.userId);
+      ownsIds.push(u.userId);
     }
   }
 
@@ -470,24 +459,17 @@ async function handleWho(
     .setTitle(`${game.title}`)
     .setTimestamp();
 
-  if (readyIds.length > 0) {
+  if (wantsIds.length > 0) {
     embed.addFields({
-      name: `Ready to Play (${readyIds.length})`,
-      value: readyIds.map((id) => `<@${id}>`).join("\n"),
+      name: `Wants to Play (${wantsIds.length})`,
+      value: wantsIds.join("\n"),
     });
   }
 
-  if (wantsOnlyIds.length > 0) {
+  if (ownsIds.length > 0) {
     embed.addFields({
-      name: `Wants to Play (${wantsOnlyIds.length})`,
-      value: wantsOnlyIds.map((id) => `<@${id}>`).join("\n"),
-    });
-  }
-
-  if (ownsOnlyIds.length > 0) {
-    embed.addFields({
-      name: `Owns It (${ownsOnlyIds.length})`,
-      value: ownsOnlyIds.map((id) => `<@${id}>`).join("\n"),
+      name: `Owns It (${ownsIds.length})`,
+      value: ownsIds.join("\n"),
     });
   }
 

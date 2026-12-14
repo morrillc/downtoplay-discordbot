@@ -87,13 +87,11 @@ export function register(client: Client): void {
 
         if (!user || !user.dmOnLogin) return;
 
-        // Check cooldown
         if (user.lastNotified) {
           const elapsed = Date.now() - user.lastNotified.getTime();
           if (elapsed < COOLDOWN_MS) return;
         }
 
-        // Get the user's want-to-play list
         const userWantedGames = await prisma.userGame.findMany({
           where: { userId, wantsToPlay: true },
           include: {
@@ -105,7 +103,6 @@ export function register(client: Client): void {
 
         if (userWantedGames.length === 0) return;
 
-        // Get all online members in this guild
         const members = await guild.members.fetch({ withPresences: true });
         const onlineMembers = members.filter(
           (m) =>
@@ -118,38 +115,36 @@ export function register(client: Client): void {
 
         // Build the list: for each game I want to play, who's online that also
         // wants to play or owns it?
-        const lines: string[] = [];
+        const games: string[] = [];
 
         for (const ug of userWantedGames) {
           const onlineUsers = ug.game.users.filter(
             (u) => u.userId !== userId && onlineMemberIds.has(u.userId)
           );
 
-          const onlineOwners = onlineUsers
+          const potentialPlayers: string[] = [];
+          potentialPlayers.concat(onlineUsers
             .filter((u) => u.owns)
-            .map((u) => `<@${u.userId}>`);
+            .map((u) => `<@${u.userId}> :video_game:`)
+          );
 
-          const onlineWanters = onlineUsers
+          potentialPlayers.concat(onlineUsers
             .filter((u) => u.wantsToPlay)
-            .map((u) => `<@${u.userId}>`);
+            .map((u) => `<@${u.userId}>`)
+          );
 
-          const parts: string[] = [];
-          if (onlineOwners.length > 0) parts.push(`owns: ${onlineOwners.join(", ")}`);
-          if (onlineWanters.length > 0) parts.push(`wants: ${onlineWanters.join(", ")}`);
-
-          if (parts.length > 0) {
-            lines.push(`• **${ug.game.title}** — ${parts.join(" · ")}`);
+          if (potentialPlayers.length > 0) {
+            games.push(`• **${ug.game.title}** — ${potentialPlayers.join(" · ")}`);
           }
         }
 
-        // Only send a DM if there are actual online matches
-        if (lines.length === 0) return;
+        if (games.length === 0) return;
 
         const embed = new EmbedBuilder()
           .setColor(0x5865f2)
           .setTitle("👋 Welcome back!")
           .setDescription(
-            `Your online friends who share games on your want-to-play list:\n\n${lines.join("\n")}`
+            `Your online friends who share games on your want-to-play list:\n\n${games.join("\n")}`
           )
           .setFooter({
             text: "DownToPlay • Use /dtp remove to manage your lists",
@@ -159,7 +154,6 @@ export function register(client: Client): void {
         const discordUser = await client.users.fetch(userId);
         await discordUser.send({ embeds: [embed] });
 
-        // Update cooldown timestamp
         await prisma.user.update({
           where: { id: userId },
           data: { lastNotified: new Date() },
